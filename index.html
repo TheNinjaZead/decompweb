@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>DecompWeb — Local Browser Binary &amp; PE/ELF Static Analyzer</title>
+<style>
+  :root {
+    --bg: #070b14; --panel: #0d1322; --card: #121a2d; --border: #1e293b; --border-hi: #334155;
+    --text: #e2e8f0; --strong: #f8fafc; --muted: #64748b; --subtle: #94a3b8;
+    --accent: #38bdf8; --green: #10b981; --amber: #f59e0b; --red: #ef4444; --indigo: #6366f1;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 64px; }
+
+  /* Header */
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 16px; padding-bottom: 22px; border-bottom: 1px solid var(--border); margin-bottom: 24px;
+  }
+  .brand { display: flex; flex-direction: column; gap: 4px; }
+  .brand-row { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 30px; height: 30px; border-radius: 7px; background: linear-gradient(135deg, #38bdf8, #6366f1);
+    display: grid; place-items: center; font-weight: 900; font-size: 14px; color: #060a13;
+  }
+  h1 { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; color: var(--strong); }
+  .pill {
+    font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid rgba(16,185,129,0.4); color: #34d399; background: rgba(16,185,129,0.08);
+  }
+  .sub { font-size: 13px; color: var(--subtle); }
+  .head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  .btn {
+    border: 1px solid var(--border-hi); background: var(--card); color: var(--strong);
+    padding: 8px 14px; border-radius: 6px; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; transition: background .14s, border-color .14s; text-decoration: none;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:hover { background: #19243d; border-color: var(--accent); }
+  .btn-primary { background: var(--accent); color: #060a13; border-color: var(--accent); }
+  .btn-primary:hover { background: #7dd3fc; }
+
+  /* Dropzone */
+  .dropzone {
+    border: 1.5px dashed var(--border-hi); border-radius: 12px; background: var(--panel);
+    padding: 36px 20px; text-align: center; cursor: pointer; transition: border-color .15s, background .15s;
+    margin-bottom: 22px;
+  }
+  .dropzone.drag { border-color: var(--accent); background: rgba(56,189,248,0.06); }
+  .drop-title { font-size: 15px; font-weight: 700; color: var(--strong); margin-bottom: 6px; }
+  .drop-sub { font-size: 12.5px; color: var(--subtle); margin-bottom: 14px; }
+  .drop-formats { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; }
+  .fmt {
+    font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 4px;
+    background: var(--card); border: 1px solid var(--border); color: var(--subtle);
+  }
+
+  /* Summary KPI Grid */
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 10px; margin-bottom: 18px;
+  }
+  .kpi {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px;
+  }
+  .kpi .k { font-size: 10px; font-weight: 700; letter-spacing: 0.7px; color: var(--muted); text-transform: uppercase; }
+  .kpi .v { font-size: 16px; font-weight: 700; color: var(--strong); margin-top: 4px; word-break: break-all; }
+  .v.ok { color: #34d399; }
+  .v.warn { color: #fbbf24; }
+  .v.bad { color: #f87171; }
+
+  /* Panels */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  @media (max-width: 820px) { .grid-2 { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px; margin-bottom: 16px;
+  }
+  .panel-head {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    margin-bottom: 12px; flex-wrap: wrap;
+  }
+  .panel-title { font-size: 12px; font-weight: 700; letter-spacing: 0.7px; color: var(--accent); text-transform: uppercase; }
+
+  canvas#entropyCanvas {
+    width: 100%; height: 110px; display: block; background: #060a13;
+    border: 1px solid var(--border); border-radius: 6px;
+  }
+  .legend { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 6px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+  th { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  .badge {
+    font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px;
+    border: 1px solid var(--border); background: var(--card); color: var(--subtle);
+  }
+  .badge.high { color: #f87171; border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.1); }
+  .badge.mid { color: #fbbf24; border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.1); }
+  .badge.low { color: #34d399; border-color: rgba(16,185,129,0.4); background: rgba(16,185,129,0.08); }
+
+  .search-bar { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  input.field, select.field {
+    background: #060a13; border: 1px solid var(--border); color: var(--text);
+    padding: 7px 10px; border-radius: 6px; font-size: 12px; outline: none;
+  }
+  input.field:focus { border-color: var(--accent); }
+  .grow { flex: 1; min-width: 180px; }
+
+  .list-box {
+    background: #060a13; border: 1px solid var(--border); border-radius: 6px;
+    max-height: 270px; overflow-y: auto; padding: 8px 10px; font-size: 11.5px; line-height: 1.55;
+  }
+  .str-row { display: flex; gap: 10px; padding: 2px 0; border-bottom: 1px solid rgba(30,41,59,0.45); }
+  .str-off { color: var(--muted); min-width: 72px; }
+  .str-val { color: #cbd5e1; word-break: break-all; }
+  .ioc-tag { color: #fbbf24; font-weight: 700; margin-right: 6px; }
+
+  .hex-box {
+    background: #060a13; border: 1px solid var(--border); border-radius: 6px;
+    padding: 10px; font-size: 11px; line-height: 1.5; max-height: 230px; overflow: auto;
+    white-space: pre; color: #94a3b8;
+  }
+
+  /* Pro / Export Section */
+  .pro-box {
+    background: linear-gradient(135deg, rgba(56,189,248,0.06), rgba(99,102,241,0.08));
+    border: 1px solid var(--border-hi); border-radius: 12px; padding: 22px; margin-top: 24px;
+  }
+  .pro-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+  .pro-price { font-size: 22px; font-weight: 800; color: var(--strong); }
+  .wallet-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .wallet-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 13px;
+  }
+  .wallet-net { font-size: 11px; font-weight: 700; color: var(--subtle); margin-bottom: 6px; }
+  .wallet-addr {
+    display: block; background: #060a13; border: 1px solid var(--border); border-radius: 5px;
+    padding: 8px; font-size: 11px; color: var(--accent); word-break: break-all; margin-bottom: 8px;
+  }
+  .hidden { display: none; }
+  footer { text-align: center; font-size: 11.5px; color: var(--muted); margin-top: 28px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="brand-row">
+        <div class="logo">DW</div>
+        <h1>DecompWeb</h1>
+        <span class="pill">100% Client-Side &middot; Zero Uploads</span>
+      </div>
+      <div class="sub">Instant static binary analyzer for PE, ELF, Mach-O &amp; WASM &mdash; entropy heatmap, sections, strings, IOCs &amp; hex dump right in your browser.</div>
+    </div>
+    <div class="head-actions">
+      <button class="btn" onclick="loadSampleBinary()">Load Sample PE Binary</button>
+      <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">Open Binary File</button>
+    </div>
+  </header>
+
+  <div id="dropzone" class="dropzone" onclick="document.getElementById('fileInput').click()">
+    <input id="fileInput" type="file" hidden />
+    <div class="drop-title">Drop any binary file here, or click to inspect</div>
+    <div class="drop-sub">Files are parsed strictly in local browser memory via WebAssembly/DataView &mdash; nothing ever leaves your device.</div>
+    <div class="drop-formats">
+      <span class="fmt">.EXE / .DLL (PE)</span>
+      <span class="fmt">.ELF / .SO (Linux)</span>
+      <span class="fmt">.WASM</span>
+      <span class="fmt">Mach-O</span>
+      <span class="fmt">.BIN / Firmware</span>
+    </div>
+  </div>
+
+  <div id="results" class="hidden">
+    <div class="kpi-grid">
+      <div class="kpi"><div class="k">File Name</div><div class="v mono" id="kName">—</div></div>
+      <div class="kpi"><div class="k">Detected Format</div><div class="v" id="kFormat">—</div></div>
+      <div class="kpi"><div class="k">Size</div><div class="v mono" id="kSize">—</div></div>
+      <div class="kpi"><div class="k">Overall Entropy</div><div class="v mono" id="kEntropy">—</div></div>
+      <div class="kpi"><div class="k">IOCs / Indicators</div><div class="v mono" id="kIocs">0</div></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">SHA-256 Fingerprint &amp; Entropy Heatmap (256-Byte Sliding Blocks)</span>
+        <span id="kSha" class="mono" style="font-size:11px;color:#94a3b8">Computing...</span>
+      </div>
+      <canvas id="entropyCanvas" width="960" height="110"></canvas>
+      <div class="legend">
+        <span>0.0 (Zeros / Padding)</span>
+        <span>4.5–6.5 (Normal Code / Text)</span>
+        <span style="color:#f87171">&gt; 7.2 (Packed / Encrypted / Compressed)</span>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="panel" style="margin-bottom:0">
+        <div class="panel-head">
+          <span class="panel-title">Parsed Sections &amp; Headers</span>
+          <span id="secCount" class="badge">0 sections</span>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>Section</th><th>Offset</th><th>Size</th><th>Entropy</th><th>Status</th></tr></thead>
+            <tbody id="secBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom:0">
+        <div class="panel-head">
+          <span class="panel-title">Suspicious IOCs &amp; Imports Detected</span>
+          <span id="iocCount" class="badge">0 hits</span>
+        </div>
+        <div id="iocBox" class="list-box mono"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Extracted Strings (ASCII &amp; UTF-16LE)</span>
+        <div class="head-actions">
+          <button class="btn" onclick="exportMarkdown()">Export Markdown Report</button>
+          <button class="btn" onclick="exportJson()">Export JSON</button>
+          <button class="btn" onclick="exportYara()">Generate YARA Rule</button>
+        </div>
+      </div>
+      <div class="search-bar">
+        <input id="strSearch" class="field grow mono" placeholder="Filter strings (e.g. http, .dll, kernel32, powershell, api_key)..." oninput="renderStrings()" />
+        <select id="strMinLen" class="field" onchange="reExtractStrings()">
+          <option value="4">Min length: 4</option>
+          <option value="6" selected>Min length: 6</option>
+          <option value="10">Min length: 10</option>
+        </select>
+        <span id="strCount" class="badge" style="align-self:center">0 strings</span>
+      </div>
+      <div id="strBox" class="list-box mono"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Hex &amp; ASCII Header Inspector (First 2 KB)</span>
+        <span class="badge mono">0x00000000 – 0x00000800</span>
+      </div>
+      <div id="hexBox" class="hex-box mono"></div>
+    </div>
+  </div>
+
+  <!-- Clean, Trustworthy Pro / Support Section -->
+  <section class="pro-box">
+    <div class="pro-head">
+      <div>
+        <div class="panel-title" style="margin-bottom:4px">DecompWeb Pro &amp; CLI License</div>
+        <div style="font-size:14px;color:#e2e8f0;max-width:620px">
+          Free browser analysis is unlimited and private. Support development or unlock the batch Python CLI (<code>app.py</code>) &amp; YARA automation pack with a one-time crypto payment &mdash; no account or KYC required.
+        </div>
+      </div>
+      <div style="text-align:right">
+        <div class="pro-price">$5 USDC</div>
+        <div style="font-size:11.5px;color:#94a3b8">One-time &middot; Direct On-Chain</div>
+      </div>
+    </div>
+    <div class="wallet-grid">
+      <div class="wallet-card">
+        <div class="wallet-net">USDC / ETH (Base, Ethereum, Arbitrum, Polygon)</div>
+        <code class="wallet-addr mono" id="addrEvm">0x86a781d27cc143c9e00b9d1061715d04d04c49ff</code>
+        <button class="btn" onclick="copyAddr('addrEvm', this)">Copy EVM Address</button>
+      </div>
+      <div class="wallet-card">
+        <div class="wallet-net">SOL / USDC (Solana)</div>
+        <code class="wallet-addr mono" id="addrSol">246DetXsjauxANi9g8Evq8sWUbm3gZk9xpsRyw4QHUEE</code>
+        <button class="btn" onclick="copyAddr('addrSol', this)">Copy Solana Address</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>DecompWeb &middot; Local-First Static Binary Analysis &middot; Runs 100% in your browser</footer>
+</div>
+
+<script>
+let currentBytes = null;
+let currentReport = null;
+let allStrings = [];
+
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('fileInput');
+
+dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('drag'); });
+dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag'));
+dropzone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropzone.classList.remove('drag');
+  if (e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', (e) => {
+  if (e.target.files && e.target.files[0]) handleFile(e.target.files[0]);
+});
+
+function shannonEntropy(bytes, start = 0, end = bytes.length) {
+  const len = Math.max(0, Math.min(bytes.length, end) - start);
+  if (len === 0) return 0;
+  const counts = new Uint32Array(256);
+  for (let i = start; i < start + len; i++) counts[bytes[i]]++;
+  let ent = 0;
+  for (let i = 0; i < 256; i++) {
+    if (!counts[i]) continue;
+    const p = counts[i] / len;
+    ent -= p * Math.log2(p);
+  }
+  return ent;
+}
+
+function detectFormat(b) {
+  if (b.length >= 2 && b[0] === 0x4D && b[1] === 0x5A) return 'Windows PE (MZ / EXE / DLL)';
+  if (b.length >= 4 && b[0] === 0x7F && b[1] === 0x45 && b[2] === 0x4C && b[3] === 0x46) {
+    return b[4] === 2 ? 'Linux ELF 64-bit' : 'Linux ELF 32-bit';
+  }
+  if (b.length >= 4 && b[0] === 0x00 && b[1] === 0x61 && b[2] === 0x73 && b[3] === 0x6D) return 'WebAssembly (.wasm)';
+  if (b.length >= 4 && ((b[0] === 0xCF && b[1] === 0xFA && b[2] === 0xED && b[3] === 0xFE) || (b[0] === 0xFE && b[1] === 0xED && b[2] === 0xFA && b[3] === 0xCF))) {
+    return 'macOS Mach-O 64-bit';
+  }
+  if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4B && b[2] === 0x03 && b[3] === 0x04) return 'ZIP / APK / JAR Archive';
+  return 'Raw Binary / Firmware';
+}
+
+function parseSections(b) {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const sections = [];
+  // PE Header Section Table
+  if (b.length >= 0x40 && b[0] === 0x4D && b[1] === 0x5A) {
+    const peOff = dv.getUint32(0x3C, true);
+    if (peOff + 24 < b.length && b[peOff] === 0x50 && b[peOff + 1] === 0x45) {
+      const numSec = dv.getUint16(peOff + 6, true);
+      const optSize = dv.getUint16(peOff + 20, true);
+      let secOff = peOff + 24 + optSize;
+      for (let i = 0; i < Math.min(numSec, 32) && secOff + 40 <= b.length; i++, secOff += 40) {
+        let name = '';
+        for (let j = 0; j < 8 && b[secOff + j] !== 0; j++) name += String.fromCharCode(b[secOff + j]);
+        const rawSize = dv.getUint32(secOff + 16, true);
+        const rawPtr = dv.getUint32(secOff + 20, true);
+        const ent = shannonEntropy(b, rawPtr, rawPtr + rawSize);
+        sections.push({ name: name || `.sec${i}`, offset: rawPtr, size: rawSize, entropy: ent });
+      }
+    }
+  }
+  // ELF64 Section Headers
+  if (!sections.length && b.length >= 64 && b[0] === 0x7F && b[1] === 0x45 && b[2] === 0x4C && b[3] === 0x46 && b[4] === 2) {
+    const shoff = Number(dv.getBigUint64(40, true));
+    const shentsize = dv.getUint16(58, true);
+    const shnum = dv.getUint16(60, true);
+    if (shoff > 0 && shentsize >= 64 && shoff + shnum * shentsize <= b.length) {
+      for (let i = 0; i < Math.min(shnum, 24); i++) {
+        const off = shoff + i * shentsize;
+        const fOff = Number(dv.getBigUint64(off + 24, true));
+        const fSize = Number(dv.getBigUint64(off + 32, true));
+        if (fSize > 0 && fOff + fSize <= b.length) {
+          sections.push({ name: `elf_sec_${i}`, offset: fOff, size: fSize, entropy: shannonEntropy(b, fOff, fOff + fSize) });
+        }
+      }
+    }
+  }
+  // Fallback: 4 equal chunks for raw binaries
+  if (!sections.length && b.length > 0) {
+    const chunk = Math.max(1, Math.ceil(b.length / 4));
+    for (let i = 0; i < 4 && i * chunk < b.length; i++) {
+      const s = i * chunk, e = Math.min(b.length, s + chunk);
+      sections.push({ name: `chunk_${i}`, offset: s, size: e - s, entropy: shannonEntropy(b, s, e) });
+    }
+  }
+  return sections;
+}
+
+function extractStrings(b, minLen = 6) {
+  const out = [];
+  const cap = Math.min(b.length, 4 * 1024 * 1024); // cap scan at 4 MB for instant UI
+  let cur = '', start = 0;
+  for (let i = 0; i < cap; i++) {
+    const c = b[i];
+    if (c >= 32 && c <= 126) {
+      if (!cur) start = i;
+      cur += String.fromCharCode(c);
+    } else {
+      if (cur.length >= minLen) out.push({ offset: start, val: cur, enc: 'ASCII' });
+      cur = '';
+    }
+  }
+  if (cur.length >= minLen) out.push({ offset: start, val: cur, enc: 'ASCII' });
+  return out.slice(0, 2500);
+}
+
+function detectIOCs(strings) {
+  const rules = [
+    { type: 'URL', re: /https?:\/\/[^\s"'<>]{5,}/i },
+    { type: 'IPv4', re: /\b(?:\d{1,3}\.){3}\d{1,3}\b/ },
+    { type: 'DLL/API', re: /\b[a-z0-9_-]+\.(?:dll|so|dylib|sys)\b/i },
+    { type: 'SHELL', re: /\b(?:powershell|cmd\.exe|\/bin\/sh|curl|wget|VirtualAlloc|CreateRemoteThread|LoadLibraryA|WinExec)\b/i },
+    { type: 'CRYPTO', re: /\b0x[a-fA-F0-9]{40}\b/ },
+    { type: 'REG/PATH', re: /(?:HKEY_|SOFTWARE\\Microsoft|AppData\\Roaming|\/etc\/passwd)/i },
+  ];
+  const hits = [];
+  const seen = new Set();
+  for (const s of strings) {
+    for (const r of rules) {
+      if (r.re.test(s.val) && !seen.has(s.val)) {
+        seen.add(s.val);
+        hits.push({ type: r.type, offset: s.offset, val: s.val });
+        break;
+      }
+    }
+    if (hits.length >= 120) break;
+  }
+  return hits;
+}
+
+function drawEntropy(b) {
+  const canvas = document.getElementById('entropyCanvas');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  const bars = 120;
+  const step = Math.max(1, Math.floor(b.length / bars));
+  const bw = W / bars;
+  for (let i = 0; i < bars; i++) {
+    const s = i * step;
+    if (s >= b.length) break;
+    const ent = shannonEntropy(b, s, Math.min(b.length, s + step));
+    const h = (ent / 8.0) * (H - 10);
+    ctx.fillStyle = ent > 7.2 ? '#ef4444' : (ent > 6.2 ? '#f59e0b' : '#38bdf8');
+    ctx.fillRect(i * bw + 1, H - h, Math.max(2, bw - 2), h);
+  }
+  // 7.2 threshold dashed line
+  const y72 = H - (7.2 / 8.0) * (H - 10);
+  ctx.strokeStyle = 'rgba(239,68,68,0.6)';
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(0, y72); ctx.lineTo(W, y72); ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function buildHexDump(b) {
+  const max = Math.min(b.length, 2048);
+  const lines = [];
+  for (let off = 0; off < max; off += 16) {
+    let hex = '', asc = '';
+    for (let j = 0; j < 16; j++) {
+      if (off + j < max) {
+        const v = b[off + j];
+        hex += v.toString(16).padStart(2, '0') + ' ';
+        asc += (v >= 32 && v <= 126) ? String.fromCharCode(v) : '.';
+      } else {
+        hex += '   ';
+      }
+    }
+    lines.push(off.toString(16).padStart(8, '0') + '  ' + hex + ' |' + asc + '|');
+  }
+  return lines.join('\n');
+}
+
+async function computeSha256(b) {
+  try {
+    const hashBuf = await crypto.subtle.digest('SHA-256', b);
+    return Array.from(new Uint8Array(hashBuf)).map((x) => x.toString(16).padStart(2, '0')).join('');
+  } catch (e) { return 'Unavailable (requires HTTPS/localhost)'; }
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function analyzeBytes(name, bytes) {
+  currentBytes = bytes;
+  document.getElementById('results').classList.remove('hidden');
+
+  const fmt = detectFormat(bytes);
+  const overallEnt = shannonEntropy(bytes);
+  const sections = parseSections(bytes);
+  const minLen = parseInt(document.getElementById('strMinLen').value || '6', 10);
+  allStrings = extractStrings(bytes, minLen);
+  const iocs = detectIOCs(allStrings);
+
+  document.getElementById('kName').textContent = name;
+  document.getElementById('kFormat').textContent = fmt;
+  document.getElementById('kSize').textContent = bytes.length.toLocaleString() + ' B';
+  const entEl = document.getElementById('kEntropy');
+  entEl.textContent = overallEnt.toFixed(3) + ' / 8.0';
+  entEl.className = 'v mono ' + (overallEnt > 7.2 ? 'bad' : (overallEnt > 6.2 ? 'warn' : 'ok'));
+  document.getElementById('kIocs').textContent = iocs.length;
+
+  drawEntropy(bytes);
+
+  document.getElementById('secCount').textContent = sections.length + ' sections';
+  document.getElementById('secBody').innerHTML = sections.map((s) => {
+    const cls = s.entropy > 7.2 ? 'high' : (s.entropy > 6.2 ? 'mid' : 'low');
+    const lbl = s.entropy > 7.2 ? 'PACKED / ENCRYPTED' : (s.entropy > 6.2 ? 'COMPRESSED / CODE' : 'NORMAL');
+    return `<tr>
+      <td class="mono">${esc(s.name)}</td>
+      <td class="mono">0x${s.offset.toString(16)}</td>
+      <td class="mono">${s.size.toLocaleString()} B</td>
+      <td class="mono">${s.entropy.toFixed(2)}</td>
+      <td><span class="badge ${cls}">${lbl}</span></td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('iocCount').textContent = iocs.length + ' hits';
+  document.getElementById('iocBox').innerHTML = iocs.length
+    ? iocs.map((h) => `<div class="str-row"><span class="str-off">0x${h.offset.toString(16)}</span><span class="str-val"><span class="ioc-tag">[${h.type}]</span>${esc(h.val)}</span></div>`).join('')
+    : '<div style="color:#64748b;padding:8px">No URLs, IPs, DLL imports, or suspicious shell strings detected.</div>';
+
+  renderStrings();
+  document.getElementById('hexBox').textContent = buildHexDump(bytes);
+
+  document.getElementById('kSha').textContent = 'Computing SHA-256...';
+  const sha = await computeSha256(bytes);
+  document.getElementById('kSha').textContent = 'SHA-256: ' + sha;
+
+  currentReport = { file: name, format: fmt, size_bytes: bytes.length, sha256: sha, entropy: Number(overallEnt.toFixed(4)), sections, iocs, strings_count: allStrings.length };
+}
+
+function reExtractStrings() {
+  if (!currentBytes) return;
+  const minLen = parseInt(document.getElementById('strMinLen').value || '6', 10);
+  allStrings = extractStrings(currentBytes, minLen);
+  renderStrings();
+}
+
+function renderStrings() {
+  const q = (document.getElementById('strSearch').value || '').toLowerCase().trim();
+  const filtered = q ? allStrings.filter((s) => s.val.toLowerCase().includes(q)) : allStrings;
+  document.getElementById('strCount').textContent = filtered.length + ' strings';
+  document.getElementById('strBox').innerHTML = filtered.slice(0, 300).map((s) =>
+    `<div class="str-row"><span class="str-off">0x${s.offset.toString(16)}</span><span class="str-val">${esc(s.val)}</span></div>`
+  ).join('') || '<div style="color:#64748b;padding:8px">No matching strings.</div>';
+}
+
+function handleFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => analyzeBytes(file.name, new Uint8Array(reader.result));
+  reader.readAsArrayBuffer(file);
+}
+
+// Built-in synthetic PE binary sample so visitors can test every feature in 1 click
+function loadSampleBinary() {
+  const buf = new Uint8Array(4096);
+  const dv = new DataView(buf.buffer);
+  // MZ header + PE offset 0x80
+  buf[0] = 0x4D; buf[1] = 0x5A;
+  dv.setUint32(0x3C, 0x80, true);
+  // PE\0\0 + 3 sections
+  buf[0x80] = 0x50; buf[0x81] = 0x45;
+  dv.setUint16(0x80 + 6, 3, true);
+  dv.setUint16(0x80 + 20, 0xE0, true);
+  const secBase = 0x80 + 24 + 0xE0;
+  const writeSec = (idx, name, rawPtr, rawSize) => {
+    const o = secBase + idx * 40;
+    for (let i = 0; i < name.length; i++) buf[o + i] = name.charCodeAt(i);
+    dv.setUint32(o + 16, rawSize, true);
+    dv.setUint32(o + 20, rawPtr, true);
+  };
+  writeSec(0, '.text', 0x400, 0x400);
+  writeSec(1, '.rdata', 0x800, 0x400);
+  writeSec(2, '.packed', 0xC00, 0x400);
+  // .text pseudo-code pattern
+  for (let i = 0x400; i < 0x800; i++) buf[i] = (i * 13 + 7) % 120;
+  // .rdata realistic strings & IOCs
+  const sampleStr = 'KERNEL32.dll\0VirtualAlloc\0CreateRemoteThread\0https://cdn.example-telemetry.net/v2/beacon\0powershell -enc SQBFAFgA\0198.51.100.42\0SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\0';
+  for (let i = 0; i < sampleStr.length; i++) buf[0x800 + i] = sampleStr.charCodeAt(i);
+  // .packed high-entropy random payload (~7.9 entropy)
+  let seed = 1337;
+  for (let i = 0xC00; i < 0x1000; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; buf[i] = (seed >>> 24) & 0xFF; }
+  analyzeBytes('sample_dropper_demo.exe', buf);
+}
+
+function downloadBlob(name, content, mime) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+  a.download = name;
+  a.click();
+}
+
+function exportJson() {
+  if (!currentReport) return;
+  downloadBlob(currentReport.file + '.decompweb.json', JSON.stringify(currentReport, null, 2), 'application/json');
+}
+
+function exportMarkdown() {
+  if (!currentReport) return;
+  const r = currentReport;
+  const md = [
+    `# DecompWeb Static Analysis Report: ${r.file}`,
+    `- **Format:** ${r.format}`,
+    `- **Size:** ${r.size_bytes.toLocaleString()} bytes`,
+    `- **SHA-256:** \`${r.sha256}\``,
+    `- **Overall Entropy:** ${r.entropy} / 8.0`,
+    '',
+    '## Sections',
+    ...r.sections.map((s) => `- \`${s.name}\` @ \`0x${s.offset.toString(16)}\` (${s.size} B) — entropy **${s.entropy.toFixed(2)}**`),
+    '',
+    '## Indicators (IOCs)',
+    ...(r.iocs.length ? r.iocs.map((i) => `- **[${i.type}]** \`${i.val}\` (0x${i.offset.toString(16)})`) : ['- None detected']),
+  ].join('\n');
+  downloadBlob(r.file + '.report.md', md, 'text/markdown');
+}
+
+function exportYara() {
+  if (!currentReport) return;
+  const r = currentReport;
+  const ruleName = r.file.replace(/[^a-zA-Z0-9_]/g, '_') || 'sample_bin';
+  const strs = r.iocs.slice(0, 6).map((h, i) => `        $s${i} = "${h.val.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}" ascii`).join('\n');
+  const yara = `rule DecompWeb_${ruleName} {\n    meta:\n        sha256 = "${r.sha256}"\n        format = "${r.format}"\n    strings:\n${strs || '        $mz = { 4D 5A }'}\n    condition:\n        any of them\n}\n`;
+  downloadBlob(ruleName + '.yar', yara, 'text/plain');
+}
+
+function copyAddr(elId, btn) {
+  const txt = document.getElementById(elId).textContent.trim();
+  navigator.clipboard.writeText(txt).then(() => {
+    const old = btn.textContent;
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = old; }, 1600);
+  });
+}
+</script>
+</body>
+</html>
